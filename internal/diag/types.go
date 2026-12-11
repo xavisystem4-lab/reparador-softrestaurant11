@@ -255,6 +255,7 @@ type Result struct {
 	CheckErrors       []string
 	Cancelled         bool
 	Launch            *LaunchTest
+	MSI               MSIInfo
 }
 
 func (r *Result) add(sev Severity, area, title, evidence, advice string) {

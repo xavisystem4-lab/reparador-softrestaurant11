@@ -191,6 +191,28 @@ func (r *Result) Text(toolVersion string) string {
 	w("3.5: %s SP %s   2.0: %s", yesNo(n.V35), n.V35SP, yesNo(n.V2))
 	w("clr.dll 32 bits: %s %s   64 bits: %s %s", yesNo(n.CLR32Exists), n.CLR32, yesNo(n.CLR64Exists), n.CLR64)
 
+	mi := r.MSI
+	sec("Windows Installer (msiexec)")
+	if mi.Service.Found {
+		w("Servicio msiserver: %s | inicio %s | código salida %d/%d", mi.Service.State, mi.Service.StartType, mi.Service.Win32ExitCode, mi.Service.ServiceExitCode)
+	} else {
+		w("Servicio msiserver: NO encontrado %s", mi.Service.Err)
+	}
+	w("msiexec.exe: %s (versión %s)", strings.Join(mi.MsiexecPaths, " | "), mi.MsiexecVersion)
+	w("Instalación MSI en curso: %s %s   Procesos msiexec.exe: %d", yesNo(mi.Busy), mi.BusyEvidence, mi.MsiexecProcs)
+	w("Reinicio pendiente: %s", yesNo(mi.RebootPending))
+	for _, x := range mi.RebootReasons {
+		w("   - %s", x)
+	}
+	w("Eventos de instalaciones MSI fallidas: %d", len(mi.FailEvents))
+	for _, e := range mi.FailEvents {
+		desc := MSIFailIDs[e.ID]
+		if desc != "" {
+			desc = " (" + desc + ")"
+		}
+		w("   %s | Id %d%s | %s", e.Time.Format("2006-01-02 15:04:05"), e.ID, desc, trunc(e.Message, 300))
+	}
+
 	sec("Permisos (estimados por ACL)")
 	for _, p := range r.Perms {
 		w("%s: %s", p.Purpose, p.Path)

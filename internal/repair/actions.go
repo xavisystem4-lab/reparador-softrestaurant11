@@ -117,7 +117,8 @@ func Build(res *diag.Result, cfg *Config) []*Action {
 	list = append(list, actStartSQL(res, cfg), actAutoStart(res, cfg))
 	list = append(list, actBackupFolder(res, cfg), actVerifyExistingBackup(res, cfg), actNewBackup(res, cfg))
 	list = append(list, actsRedist(res, cfg)...)
-	list = append(list, actDotNet(res), actDISM(), actDISMSource(res), actSFC(), actRepairSR(res, cfg))
+	list = append(list, actDotNet(res), actNetFxRepairTool(res), actMsiManual(res), actMsiReregister(res), actMsiRestart(res), actRebootRetry(res))
+	list = append(list, actDISM(), actDISMSource(res), actSFC(), actRepairSR(res, cfg))
 	return list
 }
 

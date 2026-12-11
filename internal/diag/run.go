@@ -23,6 +23,7 @@ func Run(ctx context.Context, opt Options, progress func(int, int, string)) (res
 		{"Servicio y configuración de SQL Server", func() { collectSQL(ctx, res) }},
 		{"Visual C++ y .NET Framework", func() { collectDeps(res) }},
 		{"Visor de eventos", func() { collectEvents(ctx, res) }},
+		{"Windows Installer (msiexec)", func() { collectMSI(res) }},
 		{"Registro de SQL Server (ERRORLOG)", func() { collectSQLLog(res) }},
 		{"Permisos de carpetas de datos y respaldo", func() { collectPerms(res) }},
 	}
