@@ -217,11 +217,216 @@ func actDISM() *Action {
 			return "", err
 		}
 		if code != 0 {
-			return "", fmt.Errorf("DISM terminó con código %d. Salida guardada en %s (también C:\\Windows\\Logs\\DISM\\dism.log)", code, f)
+			return "", fmt.Errorf("%s\nSalida guardada en %s (también C:\\Windows\\Logs\\DISM\\dism.log)", dismCodeText(code), f)
 		}
 		return "Observado: DISM terminó con código 0. Salida en " + f, nil
 	}
 	return a
+}
+
+// dismCodeText traduce el código de salida de DISM a hexadecimal y a una
+// explicación con el siguiente paso. No afirma causas: solo interpreta el código.
+func dismCodeText(code int) string {
+	hex := fmt.Sprintf("0x%08X", uint32(code))
+	head := fmt.Sprintf("DISM no pudo completar la reparación (código %s).", hex)
+	switch uint32(code) {
+	case 0x800F081F, 0x800F0950:
+		return head + "\nSignificado: no se encontraron los archivos de origen. Windows Update no entregó los componentes necesarios para reparar." +
+			"\nSiguiente paso: use «Reparar la imagen de Windows con DISM usando un medio de instalación» con una ISO o USB de Windows 10 " +
+			"de la MISMA versión (1809, compilación 17763), edición y arquitectura de este equipo."
+	case 0x800F0906, 0x800F0907:
+		return head + "\nSignificado: no se pudieron descargar los archivos de origen (sin Internet, proxy, o una directiva/WSUS impide usar Windows Update)." +
+			"\nSiguiente paso: compruebe la conexión a Internet o use «Reparar la imagen de Windows con DISM usando un medio de instalación»."
+	case 0x800F0954:
+		return head + "\nSignificado: el equipo está configurado para usar WSUS y no puede descargar de Windows Update." +
+			"\nSiguiente paso: use «Reparar la imagen de Windows con DISM usando un medio de instalación». La herramienta no cambia directivas ni el registro."
+	case 0x800F082F, 0x800F0831:
+		return head + "\nSignificado: hay una actualización de Windows pendiente o incompleta en el almacén de componentes." +
+			"\nSiguiente paso: reinicie el equipo, deje que Windows Update termine y vuelva a ejecutar DISM."
+	case 0x800705B4:
+		return head + "\nSignificado: DISM superó el tiempo de espera." +
+			"\nSiguiente paso: reinicie el equipo y vuelva a intentarlo, o use un medio de instalación."
+	case 0x80070005:
+		return head + "\nSignificado: acceso denegado. Ejecute la herramienta como administrador o revise si un antivirus bloquea DISM."
+	case 0x8007000E:
+		return head + "\nSignificado: memoria insuficiente. Cierre otros programas y vuelva a intentarlo."
+	}
+	return head + "\nConsulte la salida guardada y C:\\Windows\\Logs\\DISM\\dism.log; inclúyalos en el paquete de soporte."
+}
+
+// actDISMSource repara la imagen con una ISO o USB de Windows (/Source + /LimitAccess).
+// Antes de ejecutar, lee el install.wim/esd (solo lectura) y elige la imagen cuya edición,
+// arquitectura y compilación coinciden con este equipo; si no hay coincidencia, no ejecuta nada.
+func actDISMSource(res *diag.Result) *Action {
+	exe := filepath.Join(winutil.SystemDir(), "Dism.exe")
+	sys := res.System
+	build := strings.SplitN(sys.Build, ".", 2)[0]
+	a := &Action{
+		ID: "dism-source", Title: "Reparar la imagen de Windows con DISM usando un medio de instalación (opcional)", Available: true,
+		Why: "Úselo si DISM terminó con 0x800F081F, 0x800F0906, 0x800F0907 o 0x800F0954 (no encontró o no pudo descargar los archivos de origen). " +
+			"Necesita una ISO montada o una USB de Windows 10 de la MISMA compilación que este equipo (" + build + ", " + sys.EditionID + ", " + sys.Arch + "). " +
+			"Microsoft ya no ofrece la ISO de 1809 en su página pública; consígala de sus medios de instalación originales o de su suscripción/licenciamiento de Microsoft.",
+		NotChanged: []string{"Programas instalados, SoftRestaurant, SQL Server y bases de datos.", "El medio de instalación (solo se lee)."},
+		Duration:   "10 a 40 minutos",
+		NeedsAdmin: true, ModifiesPC: true, Gate: GateWarn, NeedsFolder: true,
+		FolderTitle: "Elija la unidad de la ISO montada o la USB de Windows 10 (la que contiene la carpeta «sources»)",
+		Cancelable:  "se detiene DISM; no daña Windows, pero la reparación queda incompleta y conviene repetirla.",
+	}
+	a.Refresh = func(a *Action) {
+		src := "<unidad elegida>\\sources\\install.wim o install.esd"
+		var warn []string
+		if a.Folder != "" {
+			if p, _ := findInstallImage(a.Folder); p != "" {
+				src = p
+			} else {
+				warn = []string{"ATENCIÓN: en " + a.Folder + " no hay sources\\install.wim ni sources\\install.esd. Si confirma, el paso se detendrá sin cambiar nada."}
+			}
+		}
+		a.Changes = append(warn,
+			"Leer la lista de imágenes de "+src+" (solo lectura) y elegir la que coincide con este equipo. Si ninguna coincide, NO se ejecuta nada.",
+			"Windows reemplaza componentes del sistema dañados usando ese medio, sin conectarse a Windows Update.",
+			"La salida completa se guarda en "+OutputsDir(),
+		)
+		a.Commands = []string{exe + " /English /Get-WimInfo /WimFile:" + src,
+			exe + " /Online /Cleanup-Image /RestoreHealth /Source:<wim|esd>:" + src + ":<índice> /LimitAccess"}
+	}
+	a.Refresh(a)
+	a.Run = func(ctx context.Context, a *Action, out func(string)) (string, error) {
+		img, kind := findInstallImage(a.Folder)
+		if img == "" {
+			return "", fmt.Errorf("no se encontró sources\\install.wim ni sources\\install.esd en %s. Elija la unidad de la ISO montada o de la USB", a.Folder)
+		}
+		out("Leyendo imágenes de " + img + " …\r\n")
+		idx, desc, err := matchWimIndex(ctx, exe, img, sys.EditionID, sys.Arch, build, out)
+		if err != nil {
+			return "", err
+		}
+		out(fmt.Sprintf("\r\nImagen elegida: índice %d (%s)\r\n\r\n", idx, desc))
+		f := outFile("dism_origen")
+		code, err := RunLogged(ctx, f, out, exe, "/Online", "/Cleanup-Image", "/RestoreHealth",
+			fmt.Sprintf("/Source:%s:%s:%d", kind, img, idx), "/LimitAccess")
+		if err != nil {
+			return "", err
+		}
+		if code != 0 {
+			return "", fmt.Errorf("%s\nSalida guardada en %s (también C:\\Windows\\Logs\\DISM\\dism.log)", dismCodeText(code), f)
+		}
+		return "Observado: DISM terminó con código 0 usando " + img + ". Ejecute ahora SFC. Salida en " + f, nil
+	}
+	return a
+}
+
+// findInstallImage busca install.wim / install.esd en <carpeta>\sources o en la carpeta misma.
+func findInstallImage(folder string) (path, kind string) {
+	if folder == "" {
+		return "", ""
+	}
+	for _, dir := range []string{filepath.Join(folder, "sources"), folder} {
+		for _, k := range []string{"wim", "esd"} {
+			p := filepath.Join(dir, "install."+k)
+			if st, err := os.Stat(p); err == nil && !st.IsDir() {
+				return p, k
+			}
+		}
+	}
+	return "", ""
+}
+
+type wimImage struct {
+	Index                        int
+	Name, Edition, Arch, Version string
+}
+
+// matchWimIndex ejecuta DISM /Get-WimInfo (solo lectura) por cada índice y devuelve
+// el que coincide en edición, arquitectura y compilación con este equipo.
+func matchWimIndex(ctx context.Context, exe, img, edition, arch, build string, out func(string)) (int, string, error) {
+	var all strings.Builder
+	tmp := outFile("dism_wiminfo")
+	if _, err := RunLogged(ctx, tmp, func(s string) { all.WriteString(s) }, exe, "/English", "/Get-WimInfo", "/WimFile:"+img); err != nil {
+		return 0, "", err
+	}
+	var imgs []wimImage
+	for _, it := range parseWimList(all.String()) {
+		var det strings.Builder
+		if _, err := RunLogged(ctx, outFile(fmt.Sprintf("dism_wiminfo_%d", it.Index)), func(s string) { det.WriteString(s) },
+			exe, "/English", "/Get-WimInfo", "/WimFile:"+img, fmt.Sprintf("/Index:%d", it.Index)); err != nil {
+			return 0, "", err
+		}
+		d := parseWimDetail(det.String())
+		d.Index, d.Name = it.Index, it.Name
+		imgs = append(imgs, d)
+		out(fmt.Sprintf("  Índice %d: %s | edición %s | %s | versión %s\r\n", d.Index, d.Name, d.Edition, d.Arch, d.Version))
+	}
+	if len(imgs) == 0 {
+		return 0, "", fmt.Errorf("DISM no pudo leer imágenes de %s (archivo dañado o no es un medio de Windows)", img)
+	}
+	normArch := func(s string) string {
+		s = strings.ToLower(s)
+		switch s {
+		case "amd64", "x86_64":
+			return "x64"
+		}
+		return s
+	}
+	for _, d := range imgs {
+		vb := ""
+		if p := strings.Split(d.Version, "."); len(p) >= 3 {
+			vb = p[2]
+		}
+		if strings.EqualFold(d.Edition, edition) && vb == build && (arch == "" || normArch(d.Arch) == normArch(arch)) {
+			return d.Index, d.Name, nil
+		}
+	}
+	return 0, "", fmt.Errorf("ninguna imagen del medio coincide con este equipo (edición %s, %s, compilación %s). "+
+		"Con un medio de otra versión DISM no puede reparar y podría fallar igual; consiga la ISO correcta. No se ejecutó la reparación", edition, arch, build)
+}
+
+func wimKV(line string) (string, string, bool) {
+	i := strings.Index(line, " : ")
+	if i < 0 {
+		return "", "", false
+	}
+	return strings.TrimSpace(line[:i]), strings.TrimSpace(line[i+3:]), true
+}
+
+func parseWimList(s string) []wimImage {
+	var out []wimImage
+	for _, l := range strings.Split(s, "\n") {
+		k, v, ok := wimKV(l)
+		if !ok {
+			continue
+		}
+		switch k {
+		case "Index":
+			n := 0
+			fmt.Sscanf(v, "%d", &n)
+			if n > 0 {
+				out = append(out, wimImage{Index: n})
+			}
+		case "Name":
+			if len(out) > 0 {
+				out[len(out)-1].Name = v
+			}
+		}
+	}
+	return out
+}
+
+func parseWimDetail(s string) wimImage {
+	var d wimImage
+	for _, l := range strings.Split(s, "\n") {
+		if k, v, ok := wimKV(l); ok {
+			switch k {
+			case "Edition":
+				d.Edition = v
+			case "Architecture":
+				d.Arch = v
+			case "Version":
+				d.Version = v
+			}
+		}
+	}
+	return d
 }
 
 func actSFC() *Action {

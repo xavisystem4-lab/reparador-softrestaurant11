@@ -18,6 +18,7 @@ func collectSystem(r *Result) {
 	s.Build = fmt.Sprintf("%d", v.BuildNumber)
 	if k, err := winutil.RegOpen(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows NT\CurrentVersion`, true); err == nil {
 		s.ProductName = winutil.RegString(k, "ProductName")
+		s.EditionID = winutil.RegString(k, "EditionID")
 		s.DisplayVer = winutil.RegString(k, "DisplayVersion")
 		if s.DisplayVer == "" {
 			s.DisplayVer = winutil.RegString(k, "ReleaseId")

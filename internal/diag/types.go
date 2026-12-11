@@ -59,6 +59,7 @@ func (o *Options) defaults() {
 type SystemInfo struct {
 	ProductName  string
 	DisplayVer   string // p. ej. 1809
+	EditionID    string // p. ej. Professional
 	Build        string // p. ej. 17763.xxxx
 	Arch         string
 	ToolArch     string

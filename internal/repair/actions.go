@@ -39,8 +39,9 @@ type Action struct {
 	Duration    string
 	NeedsAdmin  bool
 	Gate        BackupGate
-	ModifiesPC  bool // false = solo abre una página o lee
-	NeedsFolder bool // pide elegir carpeta antes de confirmar
+	ModifiesPC  bool   // false = solo abre una página o lee
+	NeedsFolder bool   // pide elegir carpeta antes de confirmar
+	FolderTitle string // título del diálogo de carpeta (vacío = carpeta de respaldo)
 	Available   bool
 	Reason      string // por qué no está disponible
 	Recommended bool
@@ -116,7 +117,7 @@ func Build(res *diag.Result, cfg *Config) []*Action {
 	list = append(list, actStartSQL(res, cfg), actAutoStart(res, cfg))
 	list = append(list, actBackupFolder(res, cfg), actVerifyExistingBackup(res, cfg), actNewBackup(res, cfg))
 	list = append(list, actsRedist(res, cfg)...)
-	list = append(list, actDotNet(res), actDISM(), actSFC(), actRepairSR(res, cfg))
+	list = append(list, actDotNet(res), actDISM(), actDISMSource(res), actSFC(), actRepairSR(res, cfg))
 	return list
 }
 

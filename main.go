@@ -499,7 +499,11 @@ func (a *app) runAction() {
 		return
 	}
 	if x.NeedsFolder {
-		dlg := walk.FileDialog{Title: "Elija o cree la carpeta de respaldo (no use Documentos ni el Escritorio)", FilePath: x.Folder}
+		title := x.FolderTitle
+		if title == "" {
+			title = "Elija o cree la carpeta de respaldo (no use Documentos ni el Escritorio)"
+		}
+		dlg := walk.FileDialog{Title: title, FilePath: x.Folder}
 		if ok, _ := dlg.ShowBrowseFolder(a.mw); !ok {
 			return
 		}
