@@ -1,0 +1,44 @@
+{
+  "RT_MANIFEST": {
+    "#1": {
+      "0409": {
+        "identity": { "name": "SoftGala.ReparadorSR11", "version": "1.1.0.0" },
+        "description": "Reparador de SoftRestaurant 11 - Desarrollado por SoftGala",
+        "minimum-os": "win7",
+        "execution-level": "as invoker",
+        "ui-access": false,
+        "auto-elevate": false,
+        "dpi-awareness": "system",
+        "disable-theming": false,
+        "disable-window-filtering": false,
+        "high-resolution-scrolling-aware": false,
+        "ultra-high-resolution-scrolling-aware": false,
+        "long-path-aware": false,
+        "printer-driver-isolation": false,
+        "gdi-scaling": false,
+        "segment-heap": false,
+        "use-common-controls-v6": true
+      }
+    }
+  },
+  "RT_VERSION": {
+    "#1": {
+      "0000": {
+        "fixed": { "file_version": "1.1.0.0", "product_version": "1.1.0.0" },
+        "info": {
+          "080a": {
+            "CompanyName": "SoftGala",
+            "FileDescription": "Reparador de SoftRestaurant 11",
+            "FileVersion": "1.1.0",
+            "InternalName": "ReparadorSR11",
+            "LegalCopyright": "SoftGala",
+            "OriginalFilename": "ReparadorSR11.exe",
+            "ProductName": "Reparador de SoftRestaurant 11",
+            "ProductVersion": "1.1.0",
+            "Comments": "Desarrollado por SoftGala"
+          }
+        }
+      }
+    }
+  }
+}
