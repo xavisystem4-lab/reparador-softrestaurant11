@@ -19,6 +19,7 @@ import (
 	"softgala/reparador-sr11/internal/applog"
 	"softgala/reparador-sr11/internal/diag"
 	"softgala/reparador-sr11/internal/repair"
+	"softgala/reparador-sr11/internal/theme"
 	"softgala/reparador-sr11/internal/winutil"
 )
 
@@ -30,17 +31,20 @@ type app struct {
 	cfg *repair.Config
 
 	adminLbl  *walk.Label
-	adminBtn  *walk.PushButton
+	adminBtn  *fbtn
+	themeBtn  *fbtn
 	statusLbl *walk.Label
+	tabs      tabBar
 
-	diagBtn, diagCancelBtn, launchBtn, pickExeBtn, saveBtn, zipBtn *walk.PushButton
+	diagBtn, diagCancelBtn, launchBtn, pickExeBtn, saveBtn, zipBtn *fbtn
 	progress                                                       *walk.ProgressBar
 	diagStep                                                       *walk.Label
 	reportTE                                                       *walk.TextEdit
 
 	actionsLB            *walk.ListBox
+	actionItems          []string
 	actionTE, runOutTE   *walk.TextEdit
-	runBtn, runCancelBtn *walk.PushButton
+	runBtn, runCancelBtn *fbtn
 	repairHint           *walk.Label
 
 	logTE *walk.TextEdit
@@ -65,79 +69,107 @@ func main() {
 		return
 	}
 	applog.Logf("Inicio de Reparador de SoftRestaurant 11 v%s (administrador: %v)", Version, winutil.IsAdmin())
-	mono := Font{Family: "Consolas", PointSize: 9}
-	big := Font{Family: "Segoe UI", PointSize: 14, Bold: true}
+	pal = theme.For(a.cfg.Theme)
+	mono := Font{Family: "Consolas", PointSize: 10}
+	big := Font{Family: "Segoe UI", PointSize: 16, Bold: true}
+	bold := Font{Family: "Segoe UI", PointSize: 10, Bold: true}
+	pageLayout := VBox{Margins: Margins{Left: 16, Top: 12, Right: 16, Bottom: 8}, Spacing: 10}
+	var pDiag, pRepair, pLog *walk.Composite
+	tagComposite(&pDiag, roleBg)
+	tagComposite(&pRepair, roleBg)
+	tagComposite(&pLog, roleBg)
 
 	err := MainWindow{
 		AssignTo: &a.mw,
 		Title:    "Reparador de SoftRestaurant 11 — v" + Version,
-		MinSize:  Size{Width: 900, Height: 620},
-		Size:     Size{Width: 1060, Height: 680},
+		MinSize:  Size{Width: 960, Height: 660},
+		Size:     Size{Width: 1120, Height: 760},
 		Font:     Font{Family: "Segoe UI", PointSize: 10},
-		Layout:   VBox{},
+		Layout:   VBox{MarginsZero: true, SpacingZero: true},
 		Children: []Widget{
-			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
-				Label{Text: "Reparador de SoftRestaurant 11", Font: big},
-				Label{Text: "  Versión " + Version},
+			// Cabecera azul con versión, «Actualizar versión» y selector de tema.
+			box(roleHeader, HBox{Margins: Margins{Left: 18, Top: 12, Right: 18, Bottom: 12}, Spacing: 10},
+				box(roleInherit, VBox{MarginsZero: true, SpacingZero: true},
+					label("Reparador de SoftRestaurant 11", roleInherit, nil, &big),
+					label("Versión "+Version+"  ·  Diagnóstico y reparación segura", roleMuted, nil, nil),
+				),
 				HSpacer{},
-				Label{AssignTo: &a.adminLbl},
-				PushButton{AssignTo: &a.adminBtn, Text: "Reiniciar como administrador", OnClicked: a.relaunchAdmin},
-				PushButton{Text: "Actualizar versión", OnClicked: a.checkUpdate},
-			}},
-			TabWidget{Pages: []TabPage{
-				{Title: "  1. Diagnosticar (no cambia nada)  ", Layout: VBox{}, Children: []Widget{
-					Label{Text: "El diagnóstico solo LEE información del equipo: Windows, SoftRestaurant, SQL Server NATIONALSOFT, dependencias, eventos y permisos. No modifica nada."},
-					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
-						PushButton{AssignTo: &a.diagBtn, Text: "▶ Iniciar diagnóstico", OnClicked: a.runDiag},
-						PushButton{AssignTo: &a.diagCancelBtn, Text: "Cancelar", Enabled: false, OnClicked: a.cancelWork},
-						PushButton{AssignTo: &a.launchBtn, Text: "Probar apertura de SoftRestaurant", OnClicked: a.testLaunch},
-						PushButton{AssignTo: &a.pickExeBtn, Text: "Elegir ejecutable…", OnClicked: a.pickExe},
-						HSpacer{},
-					}},
-					ProgressBar{AssignTo: &a.progress, MaxValue: 7},
-					Label{AssignTo: &a.diagStep, Text: "Pulse «Iniciar diagnóstico»."},
-					TextEdit{AssignTo: &a.reportTE, ReadOnly: true, VScroll: true, HScroll: true, Font: mono},
-					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
-						PushButton{AssignTo: &a.saveBtn, Text: "Guardar informe…", Enabled: false, OnClicked: a.saveReport},
-						PushButton{AssignTo: &a.zipBtn, Text: "Crear paquete para soporte (ZIP)…", Enabled: false, OnClicked: a.saveZip},
-						PushButton{Text: "Abrir carpeta de la herramienta", OnClicked: func() { winutil.OpenURL(winutil.LocalAppDataDir()) }},
-						HSpacer{},
-					}},
-				}},
-				{Title: "  2. Reparar (pide confirmación)  ", Layout: VBox{}, Children: []Widget{
-					Label{AssignTo: &a.repairHint, Text: "Primero ejecute el diagnóstico: los pasos se ofrecen según lo que encuentre."},
-					HSplitter{StretchFactor: 3, Children: []Widget{
-						ListBox{AssignTo: &a.actionsLB, OnCurrentIndexChanged: a.showAction, StretchFactor: 2},
-						TextEdit{AssignTo: &a.actionTE, ReadOnly: true, VScroll: true, StretchFactor: 3},
-					}},
-					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
-						PushButton{AssignTo: &a.runBtn, Text: "Revisar y ejecutar este paso…", Enabled: false, OnClicked: a.runAction},
-						PushButton{AssignTo: &a.runCancelBtn, Text: "Cancelar paso en curso", Enabled: false, OnClicked: a.cancelWork},
-						HSpacer{},
-					}},
-					Label{Text: "Salida del paso:"},
-					TextEdit{AssignTo: &a.runOutTE, ReadOnly: true, VScroll: true, Font: mono, MinSize: Size{Height: 120}, StretchFactor: 1},
-				}},
-				{Title: "  3. Registro de acciones  ", Layout: VBox{}, Children: []Widget{
-					Label{Text: "Cada acción y su resultado se guardan en: " + applog.Path()},
-					TextEdit{AssignTo: &a.logTE, ReadOnly: true, VScroll: true, Font: mono},
-					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
-						PushButton{Text: "Abrir archivo de registro", OnClicked: func() { winutil.OpenURL(applog.Path()) }},
-						HSpacer{},
-					}},
-				}},
-			}},
-			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
-				Label{AssignTo: &a.statusLbl, Text: "Listo."},
+				label("", roleMuted, &a.adminLbl, nil),
+				button("Reiniciar como administrador", btnHeader, true, &a.adminBtn, a.relaunchAdmin),
+				button(themeLabel(), btnHeader, true, &a.themeBtn, a.toggleTheme),
+				button("Actualizar versión", btnHeader, true, nil, a.checkUpdate),
+			),
+			hline(roleAccent, 3),
+			// Pestañas propias (las nativas no aceptan colores).
+			box(roleBg, HBox{Margins: Margins{Left: 12, Top: 6, Right: 12}, Spacing: 4},
+				button("1. Diagnosticar (no cambia nada)", btnTab, true, nil, func() { a.tabs.sel(0) }),
+				button("2. Reparar (pide confirmación)", btnTab, true, nil, func() { a.tabs.sel(1) }),
+				button("3. Registro de acciones", btnTab, true, nil, func() { a.tabs.sel(2) }),
 				HSpacer{},
-				Label{Text: "Desarrollado por SoftGala", Font: Font{Family: "Segoe UI", PointSize: 10, Bold: true}},
+			),
+			hline(roleLine, 1),
+			Composite{AssignTo: &pDiag, Layout: pageLayout, StretchFactor: 1, Children: []Widget{
+				card(0,
+					label("El diagnóstico solo LEE información del equipo: Windows, SoftRestaurant, SQL Server NATIONALSOFT, dependencias, eventos y permisos. No modifica nada.", roleMuted, nil, nil),
+					box(roleInherit, HBox{MarginsZero: true, Spacing: 8},
+						button("▶  Iniciar diagnóstico", btnPrimary, true, &a.diagBtn, a.runDiag),
+						button("Cancelar", btnSecondary, false, &a.diagCancelBtn, a.cancelWork),
+						button("Probar apertura de SoftRestaurant", btnSecondary, true, &a.launchBtn, a.testLaunch),
+						button("Elegir ejecutable…", btnSecondary, true, &a.pickExeBtn, a.pickExe),
+						HSpacer{},
+					),
+					ProgressBar{AssignTo: &a.progress, MaxValue: 7, MinSize: Size{Height: 8}, MaxSize: Size{Width: 100000, Height: 8}},
+					label("Pulse «Iniciar diagnóstico».", roleInherit, &a.diagStep, &bold),
+				),
+				frame(1, TextEdit{AssignTo: &a.reportTE, ReadOnly: true, VScroll: true, HScroll: true, Font: mono}),
+				box(roleInherit, HBox{MarginsZero: true, Spacing: 8},
+					button("Guardar informe…", btnSecondary, false, &a.saveBtn, a.saveReport),
+					button("Crear paquete para soporte (ZIP)…", btnSecondary, false, &a.zipBtn, a.saveZip),
+					button("Abrir carpeta de la herramienta", btnSecondary, true, nil, func() { winutil.OpenURL(winutil.LocalAppDataDir()) }),
+					HSpacer{},
+				),
 			}},
+			Composite{AssignTo: &pRepair, Layout: pageLayout, StretchFactor: 1, Visible: false, Children: []Widget{
+				label("Primero ejecute el diagnóstico: los pasos se ofrecen según lo que encuentre.", roleMuted, &a.repairHint, nil),
+				frame(3, HSplitter{Children: []Widget{
+					ListBox{AssignTo: &a.actionsLB, Model: []string{}, ItemStyler: &actStyler{a: a}, OnCurrentIndexChanged: a.showAction, StretchFactor: 2},
+					TextEdit{AssignTo: &a.actionTE, ReadOnly: true, VScroll: true, StretchFactor: 3},
+				}}),
+				box(roleInherit, HBox{MarginsZero: true, Spacing: 8},
+					button("Revisar y ejecutar este paso…", btnPrimary, false, &a.runBtn, a.runAction),
+					button("Cancelar paso en curso", btnSecondary, false, &a.runCancelBtn, a.cancelWork),
+					HSpacer{},
+				),
+				label("Salida del paso:", roleInherit, nil, &bold),
+				frame(1, TextEdit{AssignTo: &a.runOutTE, ReadOnly: true, VScroll: true, Font: mono, MinSize: Size{Height: 120}}),
+			}},
+			Composite{AssignTo: &pLog, Layout: pageLayout, StretchFactor: 1, Visible: false, Children: []Widget{
+				label("Cada acción y su resultado se guardan en: "+applog.Path(), roleMuted, nil, nil),
+				frame(1, TextEdit{AssignTo: &a.logTE, ReadOnly: true, VScroll: true, Font: mono}),
+				box(roleInherit, HBox{MarginsZero: true},
+					button("Abrir archivo de registro", btnSecondary, true, nil, func() { winutil.OpenURL(applog.Path()) }),
+					HSpacer{},
+				),
+			}},
+			hline(roleAccent, 2),
+			box(roleSurface, HBox{Margins: Margins{Left: 18, Top: 8, Right: 18, Bottom: 8}},
+				label("Listo.", roleMuted, &a.statusLbl, nil),
+				HSpacer{},
+				label("Desarrollado por SoftGala", roleBrand, nil, &bold),
+			),
 		},
 	}.Create()
 	if err != nil {
 		walk.MsgBox(nil, "Error", "No se pudo crear la ventana: "+err.Error(), walk.MsgBoxIconError)
 		return
 	}
+	resolvePending()
+	// Las pestañas son los tres primeros botones de tipo pestaña creados.
+	a.tabs.pages = []*walk.Composite{pDiag, pRepair, pLog}
+	a.tabs.btns = createdTabs
+	a.tabs.sel(0)
+	applyForm(a.mw)
+	a.diagBtn.cw.SetFocus()
 	a.refreshAdmin()
 	for _, l := range applog.All() {
 		a.logTE.AppendText(l + "\r\n")
@@ -421,6 +453,8 @@ func (a *app) buildActions() {
 		}
 		items = append(items, prefix+x.Title)
 	}
+	a.actionItems = items
+	a.actionItems = items
 	a.actionsLB.SetModel(items)
 	a.repairHint.SetText(fmt.Sprintf("★ recomendado según el diagnóstico   • disponible   — no aplica (vea el motivo).  %d paso(s) disponibles. Cada paso pide confirmación.", avail))
 	if len(items) > 0 {
@@ -446,6 +480,7 @@ func (a *app) showAction() {
 		a.runBtn.SetEnabled(false)
 		return
 	}
+	a.actionsLB.Invalidate()
 	a.actionTE.SetText(crlf(x.Preview()))
 	a.runBtn.SetEnabled(x.Available && !a.isBusy())
 }
@@ -542,37 +577,74 @@ func (a *app) buildActionsKeepSelection() {
 }
 
 // confirmDialog muestra exactamente qué se cambiará y exige marcar la casilla.
+// Usa el mismo tema que la ventana; «Ejecutar» sigue bloqueado hasta marcarla.
 func confirmDialog(owner walk.Form, x *repair.Action) bool {
 	var dlg *walk.Dialog
-	var okBtn, cancelBtn *walk.PushButton
-	var chk *walk.CheckBox
+	var okBtn, cancelBtn *fbtn
+	var chk *fbtn
 	var te *walk.TextEdit
 	accepted := false
-	label := "Entiendo lo que se va a cambiar y quiero continuar"
+	text := "Entiendo lo que se va a cambiar y quiero continuar"
 	if !x.ModifiesPC {
-		label = "Entiendo lo que hará este paso"
+		text = "Entiendo lo que hará este paso"
 	}
 	if err := (Dialog{
 		AssignTo: &dlg, Title: "Confirmar: " + x.Title,
-		DefaultButton: &cancelBtn, CancelButton: &cancelBtn,
-		MinSize: Size{Width: 640, Height: 480}, Layout: VBox{},
+		MinSize: Size{Width: 700, Height: 520}, Font: Font{Family: "Segoe UI", PointSize: 10},
+		Layout: VBox{Margins: Margins{Left: 16, Top: 14, Right: 16, Bottom: 14}, Spacing: 10},
 		Children: []Widget{
-			TextEdit{AssignTo: &te, Text: crlf(x.Preview()), ReadOnly: true, VScroll: true},
-			CheckBox{AssignTo: &chk, Text: label, OnCheckedChanged: func() { okBtn.SetEnabled(chk.Checked()) }},
-			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
+			label("Revise exactamente qué se va a cambiar antes de continuar:", roleMuted, nil, nil),
+			frame(1, TextEdit{AssignTo: &te, Text: crlf(x.Preview()), ReadOnly: true, VScroll: true}),
+			card(0, box(roleInherit, HBox{MarginsZero: true}, checkbox(text, &chk, func(v bool) { okBtn.SetEnabled(v) }), HSpacer{})),
+			box(roleInherit, HBox{MarginsZero: true, Spacing: 8},
 				HSpacer{},
-				PushButton{AssignTo: &okBtn, Text: "Ejecutar", Enabled: false, OnClicked: func() { accepted = true; dlg.Accept() }},
-				PushButton{AssignTo: &cancelBtn, Text: "Cancelar", OnClicked: func() { dlg.Cancel() }},
-			}},
+				button("Ejecutar", btnPrimary, false, &okBtn, func() { accepted = true; dlg.Accept() }),
+				button("Cancelar", btnSecondary, true, &cancelBtn, func() { dlg.Cancel() }),
+			),
 		},
 	}).Create(owner); err != nil {
 		walk.MsgBox(owner, "Error", "No se pudo mostrar la confirmación: "+err.Error(), walk.MsgBoxIconError)
 		return false
 	}
+	resolvePending()
+	esc := func(k walk.Key) {
+		if k == walk.KeyEscape {
+			dlg.Cancel()
+		}
+	}
+	for _, w := range []*walk.WindowBase{te.AsWindowBase(), chk.cw.AsWindowBase(), okBtn.cw.AsWindowBase(), cancelBtn.cw.AsWindowBase()} {
+		w.KeyDown().Attach(esc)
+	}
+	applyForm(dlg)
 	te.SetTextSelection(0, 0)
-	chk.SetFocus()
+	chk.cw.SetFocus()
 	dlg.Run()
 	return accepted
+}
+
+// ---------- Tema ----------
+
+func themeLabel() string {
+	if pal.Dark {
+		return "☀  Modo claro"
+	}
+	return "☾  Modo oscuro"
+}
+
+// toggleTheme cambia entre claro y oscuro en vivo y guarda la elección.
+func (a *app) toggleTheme() {
+	if pal.Dark {
+		a.cfg.Theme = theme.ModeLight
+	} else {
+		a.cfg.Theme = theme.ModeDark
+	}
+	pal = theme.For(a.cfg.Theme)
+	if err := a.cfg.Save(); err != nil {
+		applog.Logf("Aviso: no se pudo guardar el tema: %v", err)
+	}
+	a.themeBtn.SetText(themeLabel())
+	applyForm(a.mw)
+	applog.Logf("Tema cambiado a modo %s", a.cfg.Theme)
 }
 
 // ---------- Actualizar versión ----------

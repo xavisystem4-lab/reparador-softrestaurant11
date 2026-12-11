@@ -18,6 +18,8 @@ type Config struct {
 	BackupFolder      string `json:"backupFolder"`
 	UpdateManifestURL string `json:"updateManifestUrl"`
 	DownloadPageURL   string `json:"downloadPageUrl"`
+	// Tema: "" sigue a Windows, "claro" u "oscuro" (botón de la cabecera).
+	Theme string `json:"tema,omitempty"`
 
 	// Estado de la sesión (no se guarda): respaldo verificado en esta sesión.
 	VerifiedBackup     string    `json:"-"`

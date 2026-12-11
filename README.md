@@ -49,12 +49,21 @@ Herramienta de Windows que **diagnostica** (solo lectura) y, por separado, **rep
 - Cada acción queda en `%LOCALAPPDATA%\SoftGala\ReparadorSR11\acciones.log`.
 - Cancelación: diagnóstico y pasos con un `context` cancelable. Si se cierra la ventana con una tarea en curso, primero se pide confirmación.
 
+### Diseño visual (modo claro / modo oscuro)
+- Colores: azul (`#0B4F8A` claro, `#1565C0` oscuro), blanco `#FFFFFF`, negro `#121212`; contornos naranjas (`#E65100` claro, `#FF7A00` oscuro) en tarjetas, foco y pestaña activa.
+- Contraste comprobado según WCAG AA: texto ≥ 4,5:1 y contornos ≥ 3:1 (valores en `internal/theme/theme.go`).
+- Por omisión sigue el tema de Windows (`AppsUseLightTheme`). El botón «Modo claro / Modo oscuro» de la cabecera lo cambia al momento y lo guarda en `config.json` (`"tema"`).
+- Botones, pestañas y casilla se dibujan con la propia herramienta porque los controles nativos no aceptan colores. Los mensajes emergentes de Windows (MessageBox) conservan el estilo del sistema.
+- Barra de título oscura con `DwmSetWindowAttribute` (atributo 19 en 1809, 20 en versiones posteriores). Si Windows no lo admite, la barra queda clara y la herramienta funciona igual.
+
 ---
 
 ## 2. Estructura
 
 ```
 main.go                      Interfaz (pestañas Diagnosticar / Reparar / Registro)
+ui.go                        Capa visual: botones, pestañas, casilla y tarjetas dibujadas
+internal/theme/              Paletas claro/oscuro, barra de título (dwmapi) y uxtheme
 internal/diag/               Diagnóstico SOLO LECTURA + informe + ZIP
   system.go softrestaurant.go pe.go sqlserver.go deps.go catalog.go
   events.go sqllog.go perms.go run.go report.go report_test.go
