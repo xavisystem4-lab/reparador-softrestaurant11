@@ -1,6 +1,6 @@
 # Reparador de SoftRestaurant 11
 
-Versión 1.3.0 · **Desarrollado por SoftGala**
+Versión 1.4.0 · **Desarrollado por SoftGala**
 
 Herramienta de Windows que **diagnostica** (solo lectura) y, por separado, **repara paso a paso** (con confirmación) un equipo donde SoftRestaurant 11 no abre.
 

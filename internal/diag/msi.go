@@ -64,6 +64,19 @@ func MSIInstallInProgress() (bool, string) {
 		// Existe pero no se puede abrir: igualmente indica una instalación activa.
 		return true, `existe el indicador Global\_MSIExecute (acceso denegado al consultarlo): hay una instalación MSI en curso`
 	}
+	if err != windows.ERROR_FILE_NOT_FOUND {
+		// Si no podemos determinar si hay una transacción activa, se bloquea por
+		// seguridad en lugar de asumir que el motor está libre.
+		return true, fmt.Sprintf("no se pudo comprobar el indicador Global\\_MSIExecute (%v); se bloquean las reparaciones por seguridad", err)
+	}
+	// Esta clave existe durante transacciones MSI y puede quedar tras una
+	// instalación interrumpida. Ante su presencia, esperamos a que el usuario
+	// reinicie o confirme que ya terminó antes de tocar Windows Installer.
+	if _, err := winutil.RegOpen(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\InProgress`, true); err == nil {
+		return true, `existe el indicador del Registro Installer\InProgress; se bloquean las reparaciones hasta completar o reiniciar la instalación`
+	} else if err != windows.ERROR_FILE_NOT_FOUND {
+		return true, fmt.Sprintf("no se pudo comprobar Installer\\InProgress (%v); se bloquean las reparaciones por seguridad", err)
+	}
 	return false, ""
 }
 

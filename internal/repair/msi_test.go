@@ -14,11 +14,12 @@ import (
 
 // fakeSvc simula un servicio de Windows.
 type fakeSvc struct {
-	state     svc.State
-	stopErr   error
-	startErr  error
-	starts    int
-	stopNever bool // Control(Stop) no llega a detenerlo
+	state         svc.State
+	stopErr       error
+	startErr      error
+	startErrCount int
+	starts        int
+	stopNever     bool // Control(Stop) no llega a detenerlo
 }
 
 func (f *fakeSvc) Query() (svc.Status, error) { return svc.Status{State: f.state}, nil }
@@ -35,11 +36,26 @@ func (f *fakeSvc) Control(c svc.Cmd) (svc.Status, error) {
 }
 func (f *fakeSvc) Start(...string) error {
 	f.starts++
+	if f.startErrCount > 0 {
+		f.startErrCount--
+		return windows.ERROR_SERVICE_REQUEST_TIMEOUT
+	}
 	if f.startErr != nil {
 		return f.startErr
 	}
 	f.state = svc.Running
 	return nil
+}
+
+func TestRestartRetriesStartAfterTransientFailure(t *testing.T) {
+	f := &fakeSvc{state: svc.Running, startErrCount: 1}
+	_, err := restartWith(context.Background(), f, "msiserver", 50*time.Millisecond, time.Millisecond, nop)
+	if err == nil || !strings.Contains(err.Error(), "se recuperó") {
+		t.Fatalf("se esperaba error informativo tras recuperarse: %v", err)
+	}
+	if f.state != svc.Running || f.starts != 2 {
+		t.Fatalf("el servicio no se recuperó: estado %d, starts %d", f.state, f.starts)
+	}
 }
 
 func nop(string) {}

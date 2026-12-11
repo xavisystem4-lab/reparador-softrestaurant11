@@ -24,7 +24,7 @@ import (
 )
 
 // Version de la herramienta (no cambiar sin aprobación del usuario).
-const Version = "1.3.0"
+const Version = "1.4.0"
 
 type app struct {
 	mw  *walk.MainWindow

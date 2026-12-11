@@ -309,7 +309,12 @@ func restartWith(ctx context.Context, s svcControl, name string, wait, poll time
 	}
 	out("Iniciando " + name + " …\r\n")
 	if err := s.Start(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
-		return "", fmt.Errorf("Windows no pudo iniciar %s: %v. Pruebe «Volver a registrar Windows Installer» y luego DISM/SFC", name, err)
+		// Start puede fallar de forma transitoria. Como ya detenimos el servicio,
+		// hacemos un último intento independiente del contexto antes de informar.
+		if e2 := ensure(); e2 != nil {
+			return "", fmt.Errorf("Windows no pudo iniciar %s (%v) y tampoco se pudo recuperar a «En ejecución» (%v)", name, err, e2)
+		}
+		return "", fmt.Errorf("Windows no pudo iniciar %s al primer intento (%v); se recuperó y quedó en ejecución. Pruebe «Volver a registrar Windows Installer» y repita", name, err)
 	}
 	if _, err := waitState(ctx, s, svc.Running, wait, poll); err != nil {
 		if e2 := ensure(); e2 != nil {
@@ -385,9 +390,9 @@ func actNetFxRepairTool(res *diag.Result) *Action {
 		}
 		sig := winutil.VerifySignature(dst)
 		out(fmt.Sprintf("Firma: válida=%v, firmante=%q\r\n", sig.Valid, sig.Subject))
-		if !sig.Valid || !strings.HasPrefix(sig.Subject, "Microsoft") {
+		if !sig.Valid || !strings.EqualFold(strings.TrimSpace(sig.Subject), "Microsoft Corporation") {
 			os.Remove(dst)
-			return "", fmt.Errorf("la firma de la descarga no es válida o no es de Microsoft (%s %s); no se ejecutó", sig.Subject, sig.Err)
+			return "", fmt.Errorf("la firma no es válida o el firmante no coincide exactamente con Microsoft Corporation (%s %s); no se ejecutó", sig.Subject, sig.Err)
 		}
 		start := time.Now()
 		out("Abriendo la Herramienta de reparación de .NET Framework. Siga sus pasos en su ventana.\r\n" +
