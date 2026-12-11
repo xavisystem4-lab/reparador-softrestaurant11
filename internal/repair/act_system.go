@@ -301,6 +301,11 @@ func actDISMSource(res *diag.Result) *Action {
 		if err != nil {
 			return "", err
 		}
+		// No iniciar la reparación si se solicitó cancelar justo al terminar la
+		// inspección del medio.
+		if err := ctx.Err(); err != nil {
+			return "", fmt.Errorf("cancelado antes de iniciar DISM: %w", err)
+		}
 		out(fmt.Sprintf("\r\nImagen elegida: índice %d (%s)\r\n\r\n", idx, desc))
 		f := outFile("dism_origen")
 		code, err := RunLogged(ctx, f, out, exe, "/Online", "/Cleanup-Image", "/RestoreHealth",
@@ -340,6 +345,12 @@ type wimImage struct {
 // matchWimIndex ejecuta DISM /Get-WimInfo (solo lectura) por cada índice y devuelve
 // el que coincide en edición, arquitectura y compilación con este equipo.
 func matchWimIndex(ctx context.Context, exe, img, edition, arch, build string, out func(string)) (int, string, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, "", fmt.Errorf("cancelado antes de leer el medio: %w", err)
+	}
+	if strings.TrimSpace(edition) == "" || strings.TrimSpace(arch) == "" || strings.TrimSpace(build) == "" {
+		return 0, "", errors.New("no se pudo determinar edición, arquitectura o compilación de Windows; no se ejecutó la reparación")
+	}
 	var all strings.Builder
 	tmp := outFile("dism_wiminfo")
 	if _, err := RunLogged(ctx, tmp, func(s string) { all.WriteString(s) }, exe, "/English", "/Get-WimInfo", "/WimFile:"+img); err != nil {
@@ -347,6 +358,9 @@ func matchWimIndex(ctx context.Context, exe, img, edition, arch, build string, o
 	}
 	var imgs []wimImage
 	for _, it := range parseWimList(all.String()) {
+		if err := ctx.Err(); err != nil {
+			return 0, "", fmt.Errorf("cancelado durante la lectura de imágenes: %w", err)
+		}
 		var det strings.Builder
 		if _, err := RunLogged(ctx, outFile(fmt.Sprintf("dism_wiminfo_%d", it.Index)), func(s string) { det.WriteString(s) },
 			exe, "/English", "/Get-WimInfo", "/WimFile:"+img, fmt.Sprintf("/Index:%d", it.Index)); err != nil {
@@ -360,25 +374,35 @@ func matchWimIndex(ctx context.Context, exe, img, edition, arch, build string, o
 	if len(imgs) == 0 {
 		return 0, "", fmt.Errorf("DISM no pudo leer imágenes de %s (archivo dañado o no es un medio de Windows)", img)
 	}
-	normArch := func(s string) string {
-		s = strings.ToLower(s)
-		switch s {
-		case "amd64", "x86_64":
-			return "x64"
-		}
-		return s
-	}
 	for _, d := range imgs {
-		vb := ""
-		if p := strings.Split(d.Version, "."); len(p) >= 3 {
-			vb = p[2]
-		}
-		if strings.EqualFold(d.Edition, edition) && vb == build && (arch == "" || normArch(d.Arch) == normArch(arch)) {
+		if wimImageMatches(d, edition, arch, build) {
 			return d.Index, d.Name, nil
 		}
 	}
 	return 0, "", fmt.Errorf("ninguna imagen del medio coincide con este equipo (edición %s, %s, compilación %s). "+
 		"Con un medio de otra versión DISM no puede reparar y podría fallar igual; consiga la ISO correcta. No se ejecutó la reparación", edition, arch, build)
+}
+
+func wimImageMatches(d wimImage, edition, arch, build string) bool {
+	if d.Index <= 0 || strings.TrimSpace(d.Edition) == "" || strings.TrimSpace(d.Arch) == "" || strings.TrimSpace(d.Version) == "" {
+		return false
+	}
+	version := strings.Split(d.Version, ".")
+	if len(version) < 3 || version[2] != build {
+		return false
+	}
+	normalizeArch := func(s string) string {
+		switch strings.ToLower(strings.TrimSpace(s)) {
+		case "amd64", "x86_64":
+			return "x64"
+		case "x86", "i386", "i686":
+			return "x86"
+		default:
+			return strings.ToLower(strings.TrimSpace(s))
+		}
+	}
+	return strings.EqualFold(strings.TrimSpace(d.Edition), strings.TrimSpace(edition)) &&
+		normalizeArch(d.Arch) == normalizeArch(arch)
 }
 
 func wimKV(line string) (string, string, bool) {

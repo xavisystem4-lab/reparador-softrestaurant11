@@ -27,3 +27,32 @@ func TestParseWim(t *testing.T) {
 		t.Fatalf("detalle: %+v", d)
 	}
 }
+
+func TestWimImageMatchesRequiresExactIdentity(t *testing.T) {
+	base := wimImage{Index: 6, Edition: "Professional", Arch: "x64", Version: "10.0.17763"}
+	if !wimImageMatches(base, "Professional", "x64", "17763") {
+		t.Fatal("la imagen coincidente debe aceptarse")
+	}
+	cases := []struct {
+		name string
+		edit func(*wimImage)
+	}{
+		{"edition mismatch", func(d *wimImage) { d.Edition = "Core" }},
+		{"architecture mismatch", func(d *wimImage) { d.Arch = "x86" }},
+		{"build mismatch", func(d *wimImage) { d.Version = "10.0.19045" }},
+		{"missing version", func(d *wimImage) { d.Version = "" }},
+		{"missing index", func(d *wimImage) { d.Index = 0 }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d := base
+			tc.edit(&d)
+			if wimImageMatches(d, "Professional", "x64", "17763") {
+				t.Fatalf("se aceptó imagen no coincidente: %+v", d)
+			}
+		})
+	}
+	if wimImageMatches(base, "Professional", "", "17763") {
+		t.Fatal("una arquitectura local desconocida no debe aceptarse como comodín")
+	}
+}
